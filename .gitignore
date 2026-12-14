@@ -1,0 +1,4 @@
+/target
+main
+output.o
+dist.asm

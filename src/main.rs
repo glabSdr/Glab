@@ -1,0 +1,234 @@
+// main.rs
+use std::collections::HashMap;
+use std::fs;
+use std::process::{exit, Command};
+
+#[derive(Debug, Clone)]
+enum DataType {
+    Integer,
+    String,
+}
+
+#[derive(Debug, Clone, Copy)]
+enum Slot {
+    Local(u64),
+    Ref(u64),
+}
+
+type Vars = HashMap<String, (Slot, DataType)>;
+
+fn emit_load(vars: &Vars, name: &str, reg: &str, out: &mut String) {
+    match vars.get(name) {
+        Some((Slot::Local(o), _)) => out.push_str(&format!("    mov {reg}, [rbp - {o}]\n")),
+        Some((Slot::Ref(o), _)) => {
+            out.push_str(&format!("    mov {reg}, [rbp + {o}]\n"));
+            out.push_str(&format!("    mov {reg}, [{reg}]\n"));
+        }
+        None => out.push_str(&format!("    mov {reg}, {name}\n")),
+    }
+}
+
+fn emit_store(vars: &Vars, name: &str, reg: &str, out: &mut String) {
+    match vars.get(name) {
+        Some((Slot::Local(o), _)) => out.push_str(&format!("    mov [rbp - {o}], {reg}\n")),
+        Some((Slot::Ref(o), _)) => {
+            out.push_str(&format!("    mov r11, [rbp + {o}]\n"));
+            out.push_str(&format!("    mov [r11], {reg}\n"));
+        }
+        None => panic!("unknown variable: {}", name),
+    }
+}
+
+fn emit_addr(vars: &Vars, name: &str, reg: &str, out: &mut String) {
+    match vars.get(name) {
+        Some((Slot::Local(o), _)) => out.push_str(&format!("    lea {reg}, [rbp - {o}]\n")),
+        Some((Slot::Ref(o), _)) => out.push_str(&format!("    mov {reg}, [rbp + {o}]\n")),
+        None => panic!("can't pass literal by reference: {}", name),
+    }
+}
+
+fn main() {
+    let mut section_data = "section .data\n".to_string();
+    let mut functions: HashMap<String, String> = HashMap::new();
+
+    let raws = fs::read_to_string("./src.p").unwrap();
+
+    let mut s = String::new();
+    for row in raws.lines() {
+        if row.trim_start().starts_with("//") {
+            continue;
+        }
+        s.push_str(row);
+        s.push('\n');
+    }
+
+    for row in s.split(';') {
+        let row = row.trim();
+        if row.is_empty() {
+            continue;
+        }
+
+        let (cmd, etc) = row.split_once(' ').unwrap();
+
+        match cmd {
+            "f" => {
+                let (head, body) = etc.split_once("::").unwrap();
+                let head = head.trim();
+                let (name, args) = match head.split_once(' ') {
+                    Some(pair) => pair,
+                    None => (head, ""),
+                };
+
+                if functions.contains_key(name) {
+                    panic!("function duplication: {}", name);
+                }
+
+                let mut vars: Vars = HashMap::new();
+                let mut arg_off = 16;
+                for arg in args.split(',') {
+                    let arg = arg.trim();
+                    if arg.is_empty() {
+                        continue;
+                    }
+                    let (arg_name, arg_type) = arg.split_once(':').unwrap();
+                    let data_type = match arg_type.trim() {
+                        "int" => DataType::Integer,
+                        _ => panic!("Invalid type!"),
+                    };
+                    vars.insert(arg_name.trim().to_string(), (Slot::Ref(arg_off), data_type));
+                    arg_off += 8;
+                }
+
+                let mut local_off = 0;
+                let mut body_asm = String::new();
+
+                for body_row in body.lines() {
+                    let body_row = body_row.trim();
+                    if body_row.is_empty() {
+                        continue;
+                    }
+
+                    let (cmd, etc) = body_row.split_once(' ').unwrap();
+                    match cmd {
+                        "+" | "-" => {
+                            let op = if cmd == "+" { "add" } else { "sub" };
+                            let (inlet, outlet) = etc.split_once("->").unwrap();
+                            let mut operands = inlet.split_whitespace();
+
+                            emit_load(&vars, operands.next().unwrap(), "rax", &mut body_asm);
+                            for x in operands {
+                                emit_load(&vars, x, "rcx", &mut body_asm);
+                                body_asm.push_str(&format!("    {op} rax, rcx\n"));
+                            }
+                            emit_store(&vars, outlet.trim(), "rax", &mut body_asm);
+                        }
+                        "finish" => {
+                            body_asm.push_str("    jmp _finish\n");
+                        }
+                        "println" => {
+                            let (_, data_type) = vars.get(etc.trim()).unwrap();
+                            match data_type {
+                                DataType::Integer => {
+                                    emit_load(&vars, etc.trim(), "rdi", &mut body_asm);
+                                    body_asm.push_str("    call println_int\n");
+                                }
+                                DataType::String => panic!(),
+                            }
+                        }
+                        "call" => {
+                            let mut parts = etc.split_whitespace();
+                            let fname = parts.next().unwrap();
+                            let call_args: Vec<&str> = parts.collect();
+
+                            for a in call_args.iter().rev() {
+                                emit_addr(&vars, a, "rax", &mut body_asm);
+                                body_asm.push_str("    push rax\n");
+                            }
+                            body_asm.push_str(&format!("    call {fname}\n"));
+                            if !call_args.is_empty() {
+                                body_asm.push_str(&format!("    add rsp, {}\n", 8 * call_args.len()));
+                            }
+                        }
+                        _ => {
+                            let name = cmd.trim_end_matches(':');
+                            let (data_type, v) = etc.split_once(' ').unwrap();
+                            match data_type {
+                                "int" => {
+                                    local_off += 8;
+                                    vars.insert(name.to_string(), (Slot::Local(local_off), DataType::Integer));
+                                    body_asm.push_str(&format!("    mov qword [rbp - {}], {}\n", local_off, v.trim()));
+                                }
+                                _ => panic!("Invalid type!"),
+                            }
+                        }
+                    }
+                }
+
+                let frame = (local_off + 15) / 16 * 16;
+                let function_section = format!(
+                    "{name}:\n    push rbp\n    mov rbp, rsp\n    sub rsp, {frame}\n{body_asm}    leave\n    ret\n\n"
+                );
+                functions.insert(name.to_string(), function_section);
+            }
+
+            _ => {
+                let name = cmd.trim().trim_end_matches(':');
+                let (data_type, v) = etc.split_once(' ').unwrap();
+                match data_type {
+                    "int" => {
+                        section_data.push_str(&format!("{}: dq {}\n\n", name, v));
+                    }
+                    "str" => {
+                        let s = v.trim();
+                        let len = s.len() + 1;
+                        section_data.push_str(&format!("{}: db \"{}\", 10\n{}.len: dq {}\n\n", name, s, name, len));
+                    }
+                    _ => panic!("Invalid datatype!"),
+                }
+            }
+        }
+    }
+
+    if !functions.contains_key("_start") {
+        panic!("Can not find required function _start");
+    }
+
+    let mut prog = "global _start\n\n".to_string();
+
+    prog.push_str(&fs::read_to_string("./core_lib/bss.asm").unwrap());
+    prog.push_str("\n\n");
+
+    prog.push_str(&section_data);
+
+    prog.push_str("section .text\n");
+    for func in functions.values() {
+        prog.push_str(func)
+    }
+
+    prog.push_str(&fs::read_to_string("./core_lib/finish.asm").unwrap());
+    prog.push('\n');
+    prog.push_str(&fs::read_to_string("./core_lib/print_int.asm").unwrap());
+    prog.push('\n');
+
+    fs::write("./dist.asm", prog).unwrap();
+
+    let nasm_status = Command::new("nasm")
+        .args(["-f", "elf64", "dist.asm", "-o", "output.o"])
+        .status()
+        .expect("Failed to start nasm. Is it installed and in your PATH?");
+
+    if !nasm_status.success() {
+        eprintln!("NASM failed with exit code: {:?}", nasm_status.code());
+        exit(1);
+    }
+
+    let ld_status = Command::new("ld")
+        .args(["output.o", "-o", "main"])
+        .status()
+        .expect("Failed to start ld");
+
+    if !ld_status.success() {
+        eprintln!("Linker failed with exit code: {:?}", ld_status.code());
+        exit(1);
+    }
+}
