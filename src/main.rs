@@ -139,7 +139,6 @@ fn main() {
                             let mut parts = etc.split_whitespace();
                             let fname = parts.next().unwrap();
                             let call_args: Vec<&str> = parts.collect();
-
                             for a in call_args.iter().rev() {
                                 emit_addr(&vars, a, "rax", &mut body_asm);
                                 body_asm.push_str("    push rax\n");
@@ -207,7 +206,9 @@ fn main() {
 
     prog.push_str(&fs::read_to_string("./core_lib/finish.asm").unwrap());
     prog.push('\n');
-    prog.push_str(&fs::read_to_string("./core_lib/print_int.asm").unwrap());
+    prog.push_str(&fs::read_to_string("./core_lib/println_int.asm").unwrap());
+    prog.push('\n');
+    prog.push_str(&fs::read_to_string("./core_lib/println_str.asm").unwrap());
     prog.push('\n');
 
     fs::write("./dist.asm", prog).unwrap();

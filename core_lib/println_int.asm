@@ -1,4 +1,4 @@
-;; print_int.asm
+;; println_int.asm
 println_int:
     push rbx
     push r12
