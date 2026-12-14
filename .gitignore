@@ -2,3 +2,4 @@
 main
 output.o
 dist.asm
+.idea
