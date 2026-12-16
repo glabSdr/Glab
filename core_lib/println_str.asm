@@ -2,18 +2,18 @@
 println_str:
     mov rsi, [rsp + 8]
     xor rdx, rdx
-.count_loop:
+_count_loop:
     cmp byte [rsi + rdx], 0
-    je .print
+    je _print
     inc rdx
-    jmp .count_loop
-.print:
+    jmp _count_loop
+_print:
     test rdx, rdx
-    jz .newline
+    jz _newline
     mov rax, 1
     mov rdi, 1
     syscall
-.newline:
+_newline:
     push 10
     mov rax, 1
     mov rdi, 1

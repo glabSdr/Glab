@@ -7,24 +7,24 @@ println_int:
     mov byte [r12], 0
     xor ebx, ebx
     test rax, rax
-    jns .positive
+    jns _positive
     neg rax
     mov ebx, 1
-.positive:
+_positive:
     mov rcx, 10
-.convert_loop:
+_convert_loop:
     dec r12
     xor rdx, rdx
     div rcx
     add dl, '0'
     mov [r12], dl
     test rax, rax
-    jnz .convert_loop
+    jnz _convert_loop
     test ebx, ebx
-    jz .do_print
+    jz _do_print
     dec r12
     mov byte [r12], '-'
-.do_print:
+_do_print:
     lea rdx, [num_buf + 20]
     sub rdx, r12
     mov rax, 1

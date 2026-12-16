@@ -1,7 +1,7 @@
 // main.rs
 use std::collections::HashMap;
 use std::fs;
-use std::process::{exit, Command};
+use std::process::{Command, exit};
 
 #[derive(Debug, Clone)]
 enum DataType {
@@ -29,7 +29,8 @@ fn emit_load(vars: &Vars, name: &str, reg: &str, out: &mut String) {
 }
 
 fn emit_store(vars: &Vars, name: &str, reg: &str, out: &mut String) {
-    match vars.get(name) {
+    let var = vars.get(name);
+    match var {
         Some((Slot::Local(o), _)) => out.push_str(&format!("    mov [rbp - {o}], {reg}\n")),
         Some((Slot::Ref(o), _)) => {
             out.push_str(&format!("    mov r11, [rbp + {o}]\n"));
@@ -48,6 +49,7 @@ fn emit_addr(vars: &Vars, name: &str, reg: &str, out: &mut String) {
 }
 
 fn main() {
+    let mut global_counter: u64 = 0;
     let mut section_data = "section .data\n".to_string();
     let mut functions: HashMap<String, String> = HashMap::new();
 
@@ -103,6 +105,7 @@ fn main() {
                 let mut body_asm = String::new();
 
                 for body_row in body.lines() {
+                    println!("vars: {:?}", vars);
                     let body_row = body_row.trim();
                     if body_row.is_empty() {
                         continue;
@@ -110,8 +113,13 @@ fn main() {
 
                     let (cmd, etc) = body_row.split_once(' ').unwrap();
                     match cmd {
-                        "+" | "-" => {
-                            let op = if cmd == "+" { "add" } else { "sub" };
+                        "+" | "-" | "*" => {
+                            let op = match cmd {
+                                "+" => "add",
+                                "-" => "sub",
+                                "*" => "imul",
+                                _ => panic!("Unknown operator: {}", cmd),
+                            };
                             let (inlet, outlet) = etc.split_once("->").unwrap();
                             let mut operands = inlet.split_whitespace();
 
@@ -121,6 +129,89 @@ fn main() {
                                 body_asm.push_str(&format!("    {op} rax, rcx\n"));
                             }
                             emit_store(&vars, outlet.trim(), "rax", &mut body_asm);
+                        },
+                        "/" => {
+                            let (inlet, outlet) = etc.split_once("->").unwrap();
+                            let mut operands = inlet.split_whitespace();
+                            emit_load(&vars, operands.next().unwrap(), "rax", &mut body_asm);
+                            for x in operands {
+                                emit_load(&vars, x, "rcx", &mut body_asm);
+                                body_asm.push_str(&format!("    cqo\n"));
+                                body_asm.push_str(&format!("    idiv rcx\n"));
+                            }
+                            emit_store(&vars, outlet.trim(), "rax", &mut body_asm);
+                        },
+                        "++" | "--" => {
+                            let op = if cmd == "++" { "inc" } else { "dec" };
+                            let operand = etc.trim();
+                            emit_load(&vars, operand, "rax", &mut body_asm);
+                            body_asm.push_str(&format!("    {op} rax\n"));
+                            emit_store(&vars, operand, "rax", &mut body_asm);
+                        },
+                        "==" | "!=" | ">" | ">=" | ">" | "<=" => {
+                            let (inlet, outlet) = etc.split_once("->").unwrap();
+                            let (r1, r2) = inlet.split_once(' ').unwrap();
+                            emit_load(&vars, r1, "rax", &mut body_asm);
+                            emit_load(&vars, r2, "rbx", &mut body_asm);
+                            body_asm.push_str(&format!("    cmp rax, rbx\n"));
+                            body_asm.push_str(match cmd {
+                                "==" => "   sete al",
+                                "!=" => "   setne al",
+                                ">" => "    setg al",
+                                ">=" => "   setge al",
+                                "<" => "    setl al",
+                                "<=" => "   setle al",
+                                _ => panic!()
+                            });
+                            body_asm.push_str("movzx rax, al");
+                            emit_store(&vars, outlet.trim(), "rax", &mut body_asm);
+                        }
+                        "if" => {
+                            let (inlet, outlet) = etc.split_once("->").unwrap();
+                            let inlet = inlet.trim();
+                            let (if_yes_part, if_no_part) = outlet.split_once("else").unwrap();
+                            let if_yes_tokens: Vec<&str> = if_yes_part.split_whitespace().collect();
+                            let if_no_tokens: Vec<&str> = if_no_part.split_whitespace().collect();
+                            let (&if_yes_fname, if_yes_args) = if_yes_tokens.split_first().unwrap();
+                            let (&if_no_fname, if_no_args) = if_no_tokens.split_first().unwrap();
+
+                            let if_no_label = global_counter;
+                            global_counter += 1;
+                            let if_end_label = global_counter;
+                            global_counter += 1;
+                            emit_load(&vars, inlet, "rax", &mut body_asm);
+                            body_asm.push_str(&format!("    jne {name}_if_{if_no_label}\n"));
+
+                            let mut emit_branch = |fname: &str, args: &[&str], asm: &mut String| {
+                                for a in args.iter().rev() {
+                                    emit_addr(&vars, a, "rax", asm);
+                                    asm.push_str("    push rax\n");
+                                }
+                                asm.push_str(&format!("    call {fname}\n"));
+                                if !args.is_empty() {
+                                    asm.push_str(&format!("    add rsp, {}\n", 8 * args.len()));
+                                }
+                            };
+
+                            emit_branch(if_yes_fname, if_yes_args, &mut body_asm);
+                            body_asm.push_str(&format!("    jmp {name}_if_{if_end_label}\n"));
+                            body_asm.push_str(&format!("{name}_if_{if_no_label}:\n"));
+                            emit_branch(if_no_fname, if_no_args, &mut body_asm);
+                            body_asm.push_str(&format!("{name}_if_{if_end_label}:\n"));
+                        }
+                        "call" => {
+                            let mut parts = etc.split_whitespace();
+                            let fname = parts.next().unwrap();
+                            let call_args: Vec<&str> = parts.collect();
+                            for a in call_args.iter().rev() {
+                                emit_addr(&vars, a, "rax", &mut body_asm);
+                                body_asm.push_str("    push rax\n");
+                            }
+                            body_asm.push_str(&format!("    call {fname}\n"));
+                            if !call_args.is_empty() {
+                                body_asm
+                                    .push_str(&format!("    add rsp, {}\n", 8 * call_args.len()));
+                            }
                         }
                         "finish" => {
                             body_asm.push_str("    jmp _finish\n");
@@ -135,27 +226,22 @@ fn main() {
                                 DataType::String => panic!(),
                             }
                         }
-                        "call" => {
-                            let mut parts = etc.split_whitespace();
-                            let fname = parts.next().unwrap();
-                            let call_args: Vec<&str> = parts.collect();
-                            for a in call_args.iter().rev() {
-                                emit_addr(&vars, a, "rax", &mut body_asm);
-                                body_asm.push_str("    push rax\n");
-                            }
-                            body_asm.push_str(&format!("    call {fname}\n"));
-                            if !call_args.is_empty() {
-                                body_asm.push_str(&format!("    add rsp, {}\n", 8 * call_args.len()));
-                            }
-                        }
                         _ => {
                             let name = cmd.trim_end_matches(':');
                             let (data_type, v) = etc.split_once(' ').unwrap();
+                            println!("data_type {}", data_type);
                             match data_type {
                                 "int" => {
                                     local_off += 8;
-                                    vars.insert(name.to_string(), (Slot::Local(local_off), DataType::Integer));
-                                    body_asm.push_str(&format!("    mov qword [rbp - {}], {}\n", local_off, v.trim()));
+                                    vars.insert(
+                                        name.to_string(),
+                                        (Slot::Local(local_off), DataType::Integer),
+                                    );
+                                    body_asm.push_str(&format!(
+                                        "    mov qword [rbp - {}], {}\n",
+                                        local_off,
+                                        v.trim()
+                                    ));
                                 }
                                 _ => panic!("Invalid type!"),
                             }
@@ -180,7 +266,10 @@ fn main() {
                     "str" => {
                         let s = v.trim();
                         let len = s.len() + 1;
-                        section_data.push_str(&format!("{}: db \"{}\", 10\n{}.len: dq {}\n\n", name, s, name, len));
+                        section_data.push_str(&format!(
+                            "{}: db \"{}\", 10\n{}.len: dq {}\n\n",
+                            name, s, name, len
+                        ));
                     }
                     _ => panic!("Invalid datatype!"),
                 }

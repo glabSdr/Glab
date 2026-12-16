@@ -6,21 +6,22 @@ my_int: int 10;
 
 f _start ::
     c: int 13
+    b: int 2
     println c
-    + c 1 -> c
+    ++ c
     println c
-    call plus_one c
+    * c 2 -> c
+    / c 8 -> c
+    if c -> func_2 c else func_3 c
+
     println c
     finish 0
 ;
 
-f custom_print_num a: int ::
-    println a
+f func_2 a: int ::
+
 ;
-f plus_one a: int ::
-    println a
-    + a 3 -> a
-    println a
-    - a 2 -> a
-    println a
+
+f func_3 a: int ::
+
 ;
