@@ -1,0 +1,19 @@
+This document describes table functionality
+
+Currently supports only 64 bit integer tables
+
+User can create tables with constant width and size and manipulate it and its data throw table methods.
+
+To create table use this construction in global context:
+t my_table int 10 10  // t {table_name} {column_data_type} {row_number} {column_number}
+
+
+Operations:
+tset - set value to the table
+tset my_table 10 10 1 // tset {table_name} {row} {col} {value}
+tget my_table 10 10 -> target_variable // tget {table_name} {row} {col}
+t+ my_table 10 5 -> // t+ {table_name} {row} {value} - iter all row and add value to each element
+t- my_table 10 5 -> // t- {table_name} {row} {value} - iter all row and subtract value from each element
+t++ my_table 10 -> // t+ {table_name} {row} - increment each row element
+t-- my_table 10 -> // t- {table_name} {row} - decrement each row element
+ttransfer my_table 10 5 7 5 // ttransfer {table_name} {row} {col} {value} {target_col} - subtract value from one column and add to other

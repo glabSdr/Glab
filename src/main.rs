@@ -51,6 +51,8 @@ fn emit_addr(vars: &Vars, name: &str, reg: &str, out: &mut String) {
 fn main() {
     let mut global_counter: u64 = 0;
     let mut section_data = "section .data\n".to_string();
+    let mut tables: Vec<(usize, usize)> = Vec::new();
+    let mut table_name_to_index: HashMap<String, usize> = HashMap::new();
     let mut functions: HashMap<String, String> = HashMap::new();
 
     let raws = fs::read_to_string("./tests/main.gl").unwrap();
@@ -225,6 +227,68 @@ fn main() {
                                 DataType::String => panic!(),
                             }
                         }
+                        "tget"| "t++" |  "t--" | "tset" | "t+" | "t-" | "ttransfer" => {
+                            let mut parts = etc.split_whitespace();
+                            let table = parts.next().unwrap().clone();
+                            let table: usize = *table_name_to_index.get(table).unwrap();
+                            let table = table.to_string();
+                            let row = parts.next().unwrap();
+
+                            emit_load(&vars, &table, "rdi", &mut body_asm);
+                            emit_load(&vars, row.trim(), "rsi", &mut body_asm);
+
+                            match cmd {
+                                "tget" | "t++" |  "t--" => {
+                                    let op = match cmd {
+                                        "tget" => "get",
+                                        "t++" => "inc",
+                                        "t--" => "dec",
+                                        _ => panic!()
+                                    };
+
+                                    if cmd == "get" {
+                                        let col = parts.next().unwrap();
+                                        emit_load(&vars, col.trim(), "rdx", &mut body_asm);
+                                        body_asm.push_str(&format!("    call table.{}\n", op));
+                                        let output = parts.last().unwrap();
+                                        emit_store(&vars, output, "rax", &mut body_asm);
+                                    } else {
+                                        body_asm.push_str(&format!("    call table.{}\n", op));
+                                    }
+                                },
+
+                                "tset" | "t+" | "t-" => {
+                                    let op = match cmd {
+                                        "tset" => "set",
+                                        "t+" => "add",
+                                        "t-" => "sub",
+                                        _ => panic!()
+                                    };
+
+                                    if op == "set" {
+                                        let col = parts.next().unwrap();
+                                        let value = parts.next().unwrap();
+                                        emit_load(&vars, col.trim(), "rdx", &mut body_asm);
+                                        emit_load(&vars, value.trim(), "rcx", &mut body_asm);
+                                        body_asm.push_str(&format!("    call table.{}\n", op));
+                                    } else {
+                                        body_asm.push_str(&format!("    call table.{}\n", op));
+                                    }
+                                },
+
+                                "ttransfer" => {
+                                    let (col, etc) = etc.split_once(' ').unwrap();
+                                    let (value, destination_col) = etc.split_once(' ').unwrap();
+                                    emit_load(&vars, col.trim(), "rdx", &mut body_asm);
+                                    emit_load(&vars, value.trim(), "rcx", &mut body_asm);
+                                    body_asm.push_str("    call table.sub\n");
+                                    emit_load(&vars, destination_col.trim(), "rdx", &mut body_asm);
+                                    body_asm.push_str("    call table.add\n");
+                                }
+
+                                _ => panic!(),
+                            }
+                        }
                         _ => {
                             let name = cmd.trim_end_matches(':');
                             let (data_type, v) = etc.split_once(' ').unwrap();
@@ -257,25 +321,18 @@ fn main() {
             "t" => {
                 let (table_name, etc) = etc.split_once(' ').unwrap();
                 let (table_type, etc) = etc.split_once(' ').unwrap();
-                let (width, height) = etc.split_once(' ').unwrap();
+                let (height, width) = etc.split_once(' ').unwrap();
                 let table_name = table_name.trim();
                 let table_type = table_type.trim();
-                let width: usize = width.trim().parse().unwrap();
                 let height: usize = height.trim().parse().unwrap();
+                let width: usize = width.trim().parse().unwrap();
 
                 if table_type != "int" {
                     panic!("Only int type of tables are supported");
                 }
 
-                section_data.push_str(&format!("_t_{}_width dq {}\n", table_name, width));
-                section_data.push_str(&format!("_t_{}_len dq 0\n", table_name));
-                section_data.push_str(&format!("_t_{}_height dq {}\n", table_name, height));
-
-                for i in 0..height {
-                    section_data.push_str(&format!("_t_{}_{} times {} dq 0\n", table_name, i, width));
-                }
-
-                section_data.push_str("\n");
+                tables.push((width, height));
+                table_name_to_index.insert(table_name.to_string(), tables.len() - 1);
             }
 
             _ => {
@@ -300,6 +357,38 @@ fn main() {
         }
     }
 
+    let mut total_length = 0;
+    let mut table_start = "_ts dq".to_string();
+    let mut starts = "_tr_s dq".to_string();
+    let mut start_len = 0;
+    let mut ends = "_tr_e dq".to_string();
+
+    for (w, h) in tables.iter() {
+        table_start.push_str(&format!(" {},", start_len));
+        for _ in 0..*h {
+            let start = total_length;
+            starts.push_str(&format!(" {},", start));
+
+            total_length += w;
+            let end = total_length - 1;
+            ends.push_str(&format!(" {},", end));
+
+            start_len += 1;
+        }
+    }
+
+    table_start.pop();
+    table_start.push('\n');
+    starts.pop();
+    starts.push('\n');
+    ends.pop();
+    ends.push('\n');
+
+    section_data.push_str(&table_start);
+    section_data.push_str(&starts);
+    section_data.push_str(&ends);
+    section_data.push_str(&format!("_t times {} dq 0\n", total_length));
+
     if !functions.contains_key("_start") {
         panic!("Can not find required function _start");
     }
@@ -310,6 +399,7 @@ fn main() {
     prog.push_str("\n\n");
 
     prog.push_str(&section_data);
+    prog.push('\n');
 
     prog.push_str("section .text\n");
     for func in functions.values() {
@@ -322,11 +412,13 @@ fn main() {
     prog.push('\n');
     prog.push_str(&fs::read_to_string("./core_lib/println_str.asm").unwrap());
     prog.push('\n');
+    prog.push_str(&fs::read_to_string("./core_lib/table.asm").unwrap());
+    prog.push('\n');
 
-    fs::write("./dist.asm", prog).unwrap();
+    fs::write("./output/dist.asm", prog).unwrap();
 
     let nasm_status = Command::new("nasm")
-        .args(["-f", "elf64", "dist.asm", "-o", "output.o"])
+        .args(["-f", "elf64", "./output/dist.asm", "-o", "./output/output.o"])
         .status()
         .expect("Failed to start nasm. Is it installed and in your PATH?");
 
@@ -336,7 +428,7 @@ fn main() {
     }
 
     let ld_status = Command::new("ld")
-        .args(["output.o", "-o", "main"])
+        .args(["./output/output.o", "-o", "./output/main"])
         .status()
         .expect("Failed to start ld");
 

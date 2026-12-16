@@ -1,0 +1,14 @@
+Add some methods to table.
+
+Method list
+tget
+tset
+t+
+t++
+t-
+t-
+ttransfer
+
+Updated src/main.rs
+Created core_lib/table.asm
+Created docs/table/index
