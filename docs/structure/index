@@ -1,0 +1,24 @@
+Project structure consists of 4 types of data.
+
+1. Comments - Eny row starts with "//"
+Example:
+// My coment
+
+2. Global variables:
+Example:
+my_global_var: int 10 // {name}: {data_type} {value}
+
+Or:
+my_string_global_var: str Hello World!
+
+3. Functions:
+Example:
+f my_function_name x: int, y: int :: // f {function_name} {arg_1}: {arg_type}, ...other function arguments ::
+    // some code
+; // end of function
+
+4. Main function. A function which names as _start and whe program starts.
+Example:
+f _start ::
+   // some code
+;

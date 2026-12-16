@@ -1,0 +1,40 @@
+All code in text file separates on 2 contexts.
+Global: Global variables and functions
+Inter function: code inside functions
+
+Eny global context starts with:
+   f - function
+   any unreserved word - global variable
+
+Check docs/structure/index to learn more about global context syntax.
+Continue with inter-function context.
+
+Variables:
+{Any unreserved world}: {data_type} {value}
+
+var_name: int 10 - integer variable
+other_var_name: str Hello
+
+Math:
+{operand} {var_or_value_1} {var_or_value_2} -> {result_var}
+Example if:
+a: int 3
+b: int 3
+c: int 5
+Operations:
++ a b -> c // c become 6
+- a b -> c // c become 0
+* a b -> c // c become 9
+/ a b -> c // c become 1
+
+Comparison:
+{operand} {var_or_value_1} {var_or_value_2} -> {result_var}
+== a b -> c
+!= a b -> c
+> a b -> c
+>= a b -> c
+< a b -> c
+<= a b -> c
+
+Standard output:
+println {var_name}
