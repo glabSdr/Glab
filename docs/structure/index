@@ -1,8 +1,8 @@
-Project structure consists of 4 types of data.
+Project structure consists of 5 types of data.
 
 1. Comments - Eny row starts with "//"
 Example:
-// My coment
+// My comment
 
 2. Global variables:
 Example:
@@ -10,6 +10,10 @@ my_global_var: int 10 // {name}: {data_type} {value}
 
 Or:
 my_string_global_var: str Hello World!
+
+3. Table (currently table of 64 bit integers only)
+Example:
+t my_table int 10 11;
 
 3. Functions:
 Example:

@@ -1,0 +1,7 @@
+Add tables to global context (64 bit integer table only)
+
+Updated files:
+docs/structure/index
+src/main.rs
+
+moved src.p -> tests/main.gl

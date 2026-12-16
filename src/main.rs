@@ -53,7 +53,7 @@ fn main() {
     let mut section_data = "section .data\n".to_string();
     let mut functions: HashMap<String, String> = HashMap::new();
 
-    let raws = fs::read_to_string("./src.p").unwrap();
+    let raws = fs::read_to_string("./tests/main.gl").unwrap();
 
     let mut s = String::new();
     for row in raws.lines() {
@@ -105,7 +105,6 @@ fn main() {
                 let mut body_asm = String::new();
 
                 for body_row in body.lines() {
-                    println!("vars: {:?}", vars);
                     let body_row = body_row.trim();
                     if body_row.is_empty() {
                         continue;
@@ -229,7 +228,6 @@ fn main() {
                         _ => {
                             let name = cmd.trim_end_matches(':');
                             let (data_type, v) = etc.split_once(' ').unwrap();
-                            println!("data_type {}", data_type);
                             match data_type {
                                 "int" => {
                                     local_off += 8;
@@ -256,6 +254,30 @@ fn main() {
                 functions.insert(name.to_string(), function_section);
             }
 
+            "t" => {
+                let (table_name, etc) = etc.split_once(' ').unwrap();
+                let (table_type, etc) = etc.split_once(' ').unwrap();
+                let (width, height) = etc.split_once(' ').unwrap();
+                let table_name = table_name.trim();
+                let table_type = table_type.trim();
+                let width: usize = width.trim().parse().unwrap();
+                let height: usize = height.trim().parse().unwrap();
+
+                if table_type != "int" {
+                    panic!("Only int type of tables are supported");
+                }
+
+                section_data.push_str(&format!("_t_{}_width dq {}\n", table_name, width));
+                section_data.push_str(&format!("_t_{}_len dq 0\n", table_name));
+                section_data.push_str(&format!("_t_{}_height dq {}\n", table_name, height));
+
+                for i in 0..height {
+                    section_data.push_str(&format!("_t_{}_{} times {} dq 0\n", table_name, i, width));
+                }
+
+                section_data.push_str("\n");
+            }
+
             _ => {
                 let name = cmd.trim().trim_end_matches(':');
                 let (data_type, v) = etc.split_once(' ').unwrap();
@@ -271,6 +293,7 @@ fn main() {
                             name, s, name, len
                         ));
                     }
+
                     _ => panic!("Invalid datatype!"),
                 }
             }

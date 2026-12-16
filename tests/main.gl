@@ -4,6 +4,8 @@ hello_msg: str Hello World;
 panic_msg: str Panic;
 my_int: int 10;
 
+t my_table int 10 11;
+
 f _start ::
     c: int 13
     b: int 2
