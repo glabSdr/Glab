@@ -50,6 +50,8 @@ fn emit_addr(vars: &Vars, name: &str, reg: &str, out: &mut String) {
 
 fn main() {
     let mut global_counter: u64 = 0;
+    let mut section_bss = fs::read_to_string("./core_lib/bss.asm").unwrap();
+    section_bss.push_str("\n\n");
     let mut section_data = "section .data\n".to_string();
     let mut tables: Vec<(usize, usize)> = Vec::new();
     let mut table_name_to_index: HashMap<String, usize> = HashMap::new();
@@ -214,9 +216,6 @@ fn main() {
                                     .push_str(&format!("    add rsp, {}\n", 8 * call_args.len()));
                             }
                         }
-                        "finish" => {
-                            body_asm.push_str("    jmp _finish\n");
-                        }
                         "println" => {
                             let (_, data_type) = vars.get(etc.trim()).unwrap();
                             match data_type {
@@ -310,11 +309,17 @@ fn main() {
                         }
                     }
                 }
+                if name == "_start" {
+                    body_asm.push_str("    jmp _finish\n");
+                }
 
                 let frame = (local_off + 15) / 16 * 16;
                 let function_section = format!(
                     "{name}:\n    push rbp\n    mov rbp, rsp\n    sub rsp, {frame}\n{body_asm}    leave\n    ret\n\n"
                 );
+
+
+
                 functions.insert(name.to_string(), function_section);
             }
 
@@ -357,45 +362,48 @@ fn main() {
         }
     }
 
-    let mut total_length = 0;
-    let mut table_start = "_ts dq".to_string();
-    let mut starts = "_tr_s dq".to_string();
-    let mut start_len = 0;
-    let mut ends = "_tr_e dq".to_string();
+    if ! tables.is_empty() {
+        let mut total_length = 0;
+        let mut table_start = "_ts dq".to_string();
+        let mut starts = "_tr_s dq".to_string();
+        let mut start_len = 0;
+        let mut ends = "_tr_e dq".to_string();
 
-    for (w, h) in tables.iter() {
-        table_start.push_str(&format!(" {},", start_len));
-        for _ in 0..*h {
-            let start = total_length;
-            starts.push_str(&format!(" {},", start));
+        for (w, h) in tables.iter() {
+            table_start.push_str(&format!(" {},", start_len));
+            for _ in 0..*h {
+                let start = total_length;
+                starts.push_str(&format!(" {},", start));
 
-            total_length += w;
-            let end = total_length - 1;
-            ends.push_str(&format!(" {},", end));
+                total_length += w;
+                let end = total_length - 1;
+                ends.push_str(&format!(" {},", end));
 
-            start_len += 1;
+                start_len += 1;
+            }
         }
+
+        table_start.pop();
+        table_start.push('\n');
+        starts.pop();
+        starts.push('\n');
+        ends.pop();
+        ends.push('\n');
+
+        section_data.push_str(&table_start);
+        section_data.push_str(&starts);
+        section_data.push_str(&ends);
+        section_bss.push_str(&format!("    _t resq {}\n", total_length));
     }
-
-    table_start.pop();
-    table_start.push('\n');
-    starts.pop();
-    starts.push('\n');
-    ends.pop();
-    ends.push('\n');
-
-    section_data.push_str(&table_start);
-    section_data.push_str(&starts);
-    section_data.push_str(&ends);
-    section_data.push_str(&format!("_t times {} dq 0\n", total_length));
 
     if !functions.contains_key("_start") {
         panic!("Can not find required function _start");
     }
 
-    let mut prog = "global _start\n\n".to_string();
+    let mut prog = fs::read_to_string("./core_lib/def.asm").unwrap();
+    prog.push_str("global _start\n\n");
 
-    prog.push_str(&fs::read_to_string("./core_lib/bss.asm").unwrap());
+    prog.push_str(&section_bss);
     prog.push_str("\n\n");
 
     prog.push_str(&section_data);
@@ -406,15 +414,18 @@ fn main() {
         prog.push_str(func)
     }
 
+    prog.push_str(&fs::read_to_string("./core_lib/alloc.asm").unwrap());
+    prog.push('\n');
     prog.push_str(&fs::read_to_string("./core_lib/finish.asm").unwrap());
     prog.push('\n');
     prog.push_str(&fs::read_to_string("./core_lib/println_int.asm").unwrap());
     prog.push('\n');
     prog.push_str(&fs::read_to_string("./core_lib/println_str.asm").unwrap());
     prog.push('\n');
-    prog.push_str(&fs::read_to_string("./core_lib/table.asm").unwrap());
-    prog.push('\n');
-
+    if !tables.is_empty() {
+        prog.push_str(&fs::read_to_string("./core_lib/table.asm").unwrap());
+        prog.push('\n');
+    }
     fs::write("./output/dist.asm", prog).unwrap();
 
     let nasm_status = Command::new("nasm")

@@ -1,0 +1,10 @@
+Set up allocator
+Private state
+
+Add files:
+core_lib/alloc.asm
+core_lib/def.asm
+
+Updated:
+core_lib/bss.asm
+src/main.rs

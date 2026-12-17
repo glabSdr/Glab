@@ -1,9 +1,8 @@
 // test code
 
-t my_table int 2 3;
+
 
 
 f _start ::
 
-    tset my_table 0 0 1
 ;
