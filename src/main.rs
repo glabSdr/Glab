@@ -98,7 +98,7 @@ fn main() {
                     }
                     let (arg_name, arg_type) = arg.split_once(':').unwrap();
                     let data_type = match arg_type.trim() {
-                        "int" => DataType::Integer,
+                        "i64" => DataType::Integer,
                         _ => panic!("Invalid type!"),
                     };
                     vars.insert(arg_name.trim().to_string(), (Slot::Ref(arg_off), data_type));
@@ -245,8 +245,6 @@ fn main() {
                                         _ => panic!()
                                     };
 
-                                    println!("111 {}", cmd);
-
                                     if op == "get" {
                                         let col = parts.next().unwrap();
                                         emit_load(&vars, col.trim(), "rdx", &mut body_asm);
@@ -288,6 +286,24 @@ fn main() {
                                     body_asm.push_str("    call table.add\n");
                                 }
 
+                                "->" => {
+                                    let (r1, r2) = etc.split_once(' ').unwrap();
+                                    let r1 = r1.trim();
+                                    let r2 = r2.trim();
+                                    let is_r1_reg = matches!(r1, "rax" | "rbx" | "rcx" | "rdx" | "rsi" | "rdi" | "rbp" | "rsp" | "r8" | "r9" | "r10" | "r11" | "r12" | "r13" | "r14" | "r15");
+                                    let is_r2_reg = matches!(r2, "rax" | "rbx" | "rcx" | "rdx" | "rsi" | "rdi" | "rbp" | "rsp" | "r8" | "r9" | "r10" | "r11" | "r12" | "r13" | "r14" | "r15");
+
+                                    if is_r1_reg && is_r2_reg {
+                                        body_asm.push_str(&format!("    mov {}, {}\n", r2, r1));
+                                    } else if is_r1_reg && !is_r2_reg {
+                                        emit_store(&vars, r2, r1, &mut body_asm);
+                                    } else if !is_r1_reg && is_r2_reg {
+                                        emit_load(&vars, r1, r2, &mut body_asm);
+                                    } else {
+                                        panic!();
+                                    }
+                                }
+
                                 _ => panic!(),
                             }
                         }
@@ -295,7 +311,7 @@ fn main() {
                             let name = cmd.trim_end_matches(':');
                             let (data_type, v) = etc.split_once(' ').unwrap();
                             match data_type {
-                                "int" => {
+                                "i64" => {
                                     local_off += 8;
                                     vars.insert(
                                         name.to_string(),
@@ -321,8 +337,6 @@ fn main() {
                     "{name}:\n    push rbp\n    mov rbp, rsp\n    sub rsp, {frame}\n{body_asm}    leave\n    ret\n\n"
                 );
 
-
-
                 functions.insert(name.to_string(), function_section);
             }
 
@@ -335,7 +349,7 @@ fn main() {
                 let height: usize = height.trim().parse().unwrap();
                 let width: usize = width.trim().parse().unwrap();
 
-                if table_type != "int" {
+                if table_type != "i64" {
                     panic!("Only int type of tables are supported");
                 }
 
@@ -343,11 +357,15 @@ fn main() {
                 table_name_to_index.insert(table_name.to_string(), tables.len() - 1);
             }
 
+            "asm" => {
+                let (name, body) = etc.split_once("::").unwrap();
+                functions.insert(name.to_string(), format!("{}:\n{}\n\n", name, body.trim()));
+            }
             _ => {
                 let name = cmd.trim().trim_end_matches(':');
                 let (data_type, v) = etc.split_once(' ').unwrap();
                 match data_type {
-                    "int" => {
+                    "i64" => {
                         section_data.push_str(&format!("{}: dq {}\n\n", name, v));
                     }
                     "str" => {
@@ -418,8 +436,14 @@ fn main() {
     }
 
     prog.push_str(&fs::read_to_string("./core_lib/alloc/helpers.asm").unwrap());
+    prog.push('\n');
     prog.push_str(&fs::read_to_string("./core_lib/alloc/alloc.asm").unwrap());
+    prog.push('\n');
     prog.push_str(&fs::read_to_string("./core_lib/alloc/free.asm").unwrap());
+    prog.push('\n');
+    prog.push_str(&fs::read_to_string("./core_lib/collections/vector.asm").unwrap());
+    prog.push('\n');
+    prog.push_str(&fs::read_to_string("./core_lib/collections/string.asm").unwrap());
     prog.push('\n');
     prog.push_str(&fs::read_to_string("./core_lib/finish.asm").unwrap());
     prog.push('\n');

@@ -1,26 +1,29 @@
 // test code
 
 
-t my_table int 10 10;
+t my_table i64 10 10;
+
+asm hello_asm ::
+    mov rax, 1
+;
 
 f test ::
-    a int 1
+    a i64 1
     println a
 ;
 
 f test_2 ::
-    a int 2
+    a i64 2
     println a
 ;
 
 f _start ::
-    a int 0
-    b int 0
+    a i64 0
+    b i64 0
 
     tset my_table 0 0 2
     tget my_table 0 0 -> a
-
     > a 1 -> b
-    println b
 
+    println b
 ;

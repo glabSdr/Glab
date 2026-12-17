@@ -1,4 +1,4 @@
-alloc.malloc:
+alloc.alloc:
     push    rbx
     push    r12
     test    rdi, rdi

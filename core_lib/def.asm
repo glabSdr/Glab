@@ -23,3 +23,16 @@ bits 64
 %define B_SIZE          8
 %define B_NEXTF         16
 %define B_PREVF         24
+
+%define VEC_BYTE        0
+%define VEC_U64         1
+%define VEC_PTR         2
+
+%define V_BUF           0
+%define V_LEN           8
+%define V_CAP           16
+%define V_SHIFT         24
+%define V_KIND          32
+%define V_SIZE          40
+
+%define SYS_WRITE   1
