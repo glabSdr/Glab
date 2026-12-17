@@ -158,15 +158,15 @@ fn main() {
                             emit_load(&vars, r2, "rbx", &mut body_asm);
                             body_asm.push_str(&format!("    cmp rax, rbx\n"));
                             body_asm.push_str(match cmd {
-                                "==" => "   sete al",
-                                "!=" => "   setne al",
-                                ">" => "    setg al",
-                                ">=" => "   setge al",
-                                "<" => "    setl al",
-                                "<=" => "   setle al",
+                                "==" => "    sete al\n",
+                                "!=" => "    setne al\n",
+                                ">" => "    setg al\n",
+                                ">=" => "    setge al\n",
+                                "<" => "    setl al\n",
+                                "<=" => "    setle al\n",
                                 _ => panic!()
                             });
-                            body_asm.push_str("movzx rax, al");
+                            body_asm.push_str("    movzx rax, al\n");
                             emit_store(&vars, outlet.trim(), "rax", &mut body_asm);
                         }
                         "if" => {
@@ -245,11 +245,14 @@ fn main() {
                                         _ => panic!()
                                     };
 
-                                    if cmd == "get" {
+                                    println!("111 {}", cmd);
+
+                                    if op == "get" {
                                         let col = parts.next().unwrap();
                                         emit_load(&vars, col.trim(), "rdx", &mut body_asm);
                                         body_asm.push_str(&format!("    call table.{}\n", op));
                                         let output = parts.last().unwrap();
+                                        println!("tget var: {}", output);
                                         emit_store(&vars, output, "rax", &mut body_asm);
                                     } else {
                                         body_asm.push_str(&format!("    call table.{}\n", op));
@@ -414,7 +417,9 @@ fn main() {
         prog.push_str(func)
     }
 
-    prog.push_str(&fs::read_to_string("./core_lib/alloc.asm").unwrap());
+    prog.push_str(&fs::read_to_string("./core_lib/alloc/helpers.asm").unwrap());
+    prog.push_str(&fs::read_to_string("./core_lib/alloc/alloc.asm").unwrap());
+    prog.push_str(&fs::read_to_string("./core_lib/alloc/free.asm").unwrap());
     prog.push('\n');
     prog.push_str(&fs::read_to_string("./core_lib/finish.asm").unwrap());
     prog.push('\n');

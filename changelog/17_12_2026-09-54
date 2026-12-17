@@ -1,10 +1,15 @@
 Set up allocator
 Private state
 
+Fixed some table get bag. tget was returning 0
+
 Add files:
-core_lib/alloc.asm
+core_lib/alloc/helpers.asm
+core_lib/alloc/alloc.asm
+core_lib/alloc/free.asm
 core_lib/def.asm
 
 Updated:
+core_lib/table.asm
 core_lib/bss.asm
 src/main.rs
